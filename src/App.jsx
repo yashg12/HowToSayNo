@@ -1354,7 +1354,7 @@ function LandingPage() {
       {/* Floating 3 Contact Buttons Stack */}
       <div className="floating-contact-stack">
         <a
-          href="https://youtube.com/@printsmaartofficialpage?si=fpCgFSoj9R4iB2Os"
+          href="https://youtube.com/@basicbrain-1924?si=1KedasQEpK5dtQ_V"
           target="_blank"
           rel="noopener noreferrer"
           className="contact-float-btn youtube-float"

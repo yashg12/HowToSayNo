@@ -3,6 +3,18 @@ import json
 import urllib.request
 import urllib.error
 from fastapi import HTTPException
+from dotenv import load_dotenv
+import logging
+
+# Load environment variables
+load_dotenv()
+
+# Configure logger
+logger = logging.getLogger(__name__)
+
+
+# Ensure environment variables are loaded before accessing them
+load_dotenv()
 
 HOW_TO_SAY_NO_SYSTEM_INSTRUCTION = """
 You are "HowToSayNo AI", a specialized communication assistant designed to help people politely, clearly, confidently, and diplomatically say "NO".
@@ -93,31 +105,55 @@ def generate_refusal(
 
     req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
 
-    try:
-        with urllib.request.urlopen(req, timeout=15) as response:
-            res_body = json.loads(response.read().decode("utf-8"))
-            candidates = res_body.get("candidates", [])
-            if not candidates:
-                raise HTTPException(status_code=502, detail="No response candidate returned from Gemini API")
-            
-            parts = candidates[0].get("content", {}).get("parts", [])
-            if not parts:
-                raise HTTPException(status_code=502, detail="Empty content parts returned from Gemini API")
-            
-            text = parts[0].get("text", "").strip()
-            if not text:
-                raise HTTPException(status_code=502, detail="Blank response text returned from Gemini API")
-            
-            return text
-    except urllib.error.HTTPError as e:
-        error_detail = e.reason
+    import time
+    max_retries = 5
+    for attempt in range(1, max_retries + 1):
         try:
-            err_json = json.loads(e.read().decode("utf-8"))
-            error_detail = err_json.get("error", {}).get("message", e.reason)
-        except Exception:
-            pass
-        raise HTTPException(status_code=e.code if 400 <= e.code < 600 else 500, detail=f"Gemini API Error: {error_detail}")
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to communicate with Gemini API: {str(e)}")
+            with urllib.request.urlopen(req, timeout=30) as response:
+                res_body = json.loads(response.read().decode("utf-8"))
+                candidates = res_body.get("candidates", [])
+                if not candidates:
+                    raise HTTPException(status_code=502, detail="No response candidate returned from Gemini API")
+                
+                parts = candidates[0].get("content", {}).get("parts", [])
+                if not parts:
+                    raise HTTPException(status_code=502, detail="Empty content parts returned from Gemini API")
+                
+                text = parts[0].get("text", "").strip()
+                if not text:
+                    logger.error("Blank response text returned from Gemini API")
+                    raise HTTPException(status_code=502, detail="Blank response text returned from Gemini API")
+                
+                return text
+        except urllib.error.HTTPError as e:
+            # Retry on 503 (service unavailable) and 429 (rate limit) errors
+            if e.code in (503, 429) and attempt < max_retries:
+                logger.warning(f"HTTPError {e.code} encountered. Retrying attempt {attempt + 1}...")
+                # exponential backoff before retrying
+                time.sleep(2 ** attempt)
+                continue
+            error_detail = e.reason
+            try:
+                err_json = json.loads(e.read().decode("utf-8"))
+                error_detail = err_json.get("error", {}).get("message", e.reason)
+            except Exception:
+                pass
+            logger.error(f"Gemini API HTTPError {e.code}: {error_detail}")
+            raise HTTPException(status_code=e.code if 400 <= e.code < 600 else 500, detail=f"Gemini API Error: {error_detail}")
+        except urllib.error.URLError as e:
+            # Handles timeout and other URL errors
+            if isinstance(e.reason, TimeoutError) or 'timed out' in str(e.reason).lower():
+                if attempt < max_retries:
+                    logger.warning(f"Request timed out. Retrying attempt {attempt + 1}...")
+                    # wait before retrying
+                    time.sleep(2 ** attempt)
+                    continue
+            logger.error(f"Gemini API URLError: {e.reason}")
+            raise HTTPException(status_code=504, detail=f"Gemini API request timed out: {e.reason}")
+        except Exception as e:
+            if attempt < max_retries:
+                logger.warning(f"Exception encountered: {str(e)}. Retrying attempt {attempt + 1}...")
+                time.sleep(2 ** attempt)
+                continue
+            logger.error(f"Failed to communicate with Gemini API: {str(e)}")
+            raise HTTPException(status_code=500, detail=f"Failed to communicate with Gemini API after {max_retries} attempts: {str(e)}")

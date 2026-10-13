@@ -25,7 +25,7 @@ export async function getUserSessionInfo() {
       return {
         userId: authUser.id,
         userEmail: authUser.email,
-        isAuthenticated: true
+        isAuthenticated: true,
       };
     }
 
@@ -35,7 +35,7 @@ export async function getUserSessionInfo() {
       return {
         userId: session.user.id,
         userEmail: session.user.email || null,
-        isAuthenticated: isAuth
+        isAuthenticated: isAuth,
       };
     }
   } catch (e) {
@@ -56,7 +56,7 @@ export async function getUserSessionInfo() {
   return {
     userId: localId,
     userEmail: null,
-    isAuthenticated: false
+    isAuthenticated: false,
   };
 }
 
@@ -80,15 +80,13 @@ export async function getUserUsageApi(userId, isAuthenticated = false) {
 
 export async function incrementUserUsageApi(userId, isAuthenticated = false) {
   try {
-    console.log("INCREMENT START", userId);
+    console.log('INCREMENT START', userId);
     const response = await fetch(`${BACKEND_URL}/api/usage/${userId}/increment?is_authenticated=${isAuthenticated}`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      }
+      headers: { 'Content-Type': 'application/json' },
     });
     const data = await response.json();
-    console.log("INCREMENT RESULT", response.status, data);
+    console.log('INCREMENT RESULT', response.status, data);
     return data;
   } catch (error) {
     console.error('Failed to increment user usage:', error);
@@ -98,7 +96,7 @@ export async function incrementUserUsageApi(userId, isAuthenticated = false) {
 
 export async function generateRefusalApi({ situation, recipient, tone, relationship, medium, words, goal, language, mode }) {
   const sessionInfo = await getUserSessionInfo();
-  
+
   const payload = {
     user_id: sessionInfo.userId,
     is_authenticated: sessionInfo.isAuthenticated,
@@ -110,25 +108,28 @@ export async function generateRefusalApi({ situation, recipient, tone, relations
     ...(words ? { words } : {}),
     ...(goal ? { goal } : {}),
     ...(language ? { language } : {}),
-    ...(mode ? { mode } : {})
+    ...(mode ? { mode } : {}),
   };
 
-  const response = await fetch(`${BACKEND_URL}/api/generate`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(payload)
-  });
+  try {
+    const response = await fetch(`${BACKEND_URL}/api/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
 
-  const data = await response.json();
+    const data = await response.json();
 
-  if (!response.ok) {
-    const errorMsg = data?.detail || `Server error (${response.status})`;
-    const err = new Error(errorMsg);
-    err.status = response.status;
+    if (!response.ok) {
+      const err = new Error('The AI service is experiencing high demand. Please try again in a moment.');
+      err.status = response.status;
+      throw err;
+    }
+
+    return data;
+  } catch (e) {
+    const err = new Error('The AI service is experiencing high demand. Please try again in a moment.');
+    err.status = e.status || 500;
     throw err;
   }
-
-  return data;
 }
