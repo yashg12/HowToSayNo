@@ -9,6 +9,7 @@ const MODES = [
 
 const STORAGE_KEY = 'howtosayno_bg_effect';
 const AUTUMN_COLORS = ['#f97316', '#ea580c', '#eab308', '#dc2626', '#d97706'];
+const SNOW_COLORS = ['#bae6fd', '#93c5fd', '#7dd3fc', '#a5f3fc'];
 
 /**
  * Picks the default seasonal animation from the user's real-time system clock:
@@ -43,23 +44,27 @@ function createParticle(width, height, mode, randomY) {
       length: 10 + Math.random() * 14,
       speedY: 7 + Math.random() * 4,
       speedX: -1.4 - Math.random() * 0.8,
-      opacity: 0.18 + Math.random() * 0.22,
+      opacity: 0.1 + Math.random() * 0.08,
     };
   }
 
   const isSnow = mode === 'snow';
+  const isStar = isSnow && Math.random() < 0.45;
   return {
     x: Math.random() * width,
     y: randomY ? Math.random() * height : -20,
-    size: isSnow ? 2 + Math.random() * 3.2 : 5 + Math.random() * 5.5,
+    size: isSnow ? (isStar ? 3.5 + Math.random() * 3.5 : 2 + Math.random() * 2.8) : 4.5 + Math.random() * 4.5,
     speedY: isSnow ? 0.55 + Math.random() * 1.0 : 0.75 + Math.random() * 1.15,
     speedX: isSnow ? (Math.random() - 0.5) * 0.5 : 0.25 + Math.random() * 0.5,
     swayOffset: Math.random() * Math.PI * 2,
     swaySpeed: 0.014 + Math.random() * 0.018,
     rotation: Math.random() * Math.PI * 2,
     rotationSpeed: (Math.random() - 0.5) * 0.028,
-    opacity: isSnow ? 0.45 + Math.random() * 0.35 : 0.55 + Math.random() * 0.3,
-    color: isSnow ? '#e2e8f0' : AUTUMN_COLORS[Math.floor(Math.random() * AUTUMN_COLORS.length)],
+    opacity: isSnow ? 0.35 + Math.random() * 0.25 : 0.22 + Math.random() * 0.16,
+    color: isSnow
+      ? SNOW_COLORS[Math.floor(Math.random() * SNOW_COLORS.length)]
+      : AUTUMN_COLORS[Math.floor(Math.random() * AUTUMN_COLORS.length)],
+    shape: isStar ? 'star' : 'circle',
   };
 }
 
@@ -69,8 +74,8 @@ function SeasonalDecorations({ mode }) {
   const baseStyle = {
     position: 'fixed',
     pointerEvents: 'none',
-    zIndex: 5,
-    opacity: 0.28,
+    zIndex: 0,
+    opacity: 0.16,
     userSelect: 'none',
   };
 
@@ -213,38 +218,17 @@ function SeasonalDecorations({ mode }) {
 
 export default function SeasonalBackground() {
   const [mode, setMode] = useState(getInitialMode);
-  const [open, setOpen] = useState(false);
   const canvasRef = useRef(null);
-  const menuRef = useRef(null);
 
-  const selectMode = (nextMode) => {
-    setMode(nextMode);
-    setOpen(false);
-    try {
-      localStorage.setItem(STORAGE_KEY, nextMode);
-    } catch {
-      // ignore storage errors
-    }
-  };
-
-  // Close dropdown when clicking outside
   useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event) => {
-      if (menuRef.current && !menuRef.current.contains(event.target)) {
-        setOpen(false);
+    const onModeChange = (event) => {
+      if (event.detail && MODES.some((m) => m.id === event.detail)) {
+        setMode(event.detail);
       }
     };
-    const onKeyDown = (event) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open]);
+    window.addEventListener('howtosayno:bg_effect', onModeChange);
+    return () => window.removeEventListener('howtosayno:bg_effect', onModeChange);
+  }, []);
 
   // Lightweight canvas loop (zero external dependencies)
   useEffect(() => {
@@ -332,11 +316,24 @@ export default function SeasonalBackground() {
 
           if (mode === 'snow') {
             ctx.fillStyle = p.color;
-            ctx.shadowColor = 'rgba(148, 163, 184, 0.4)';
-            ctx.shadowBlur = 4;
-            ctx.beginPath();
-            ctx.arc(0, 0, p.size, 0, Math.PI * 2);
-            ctx.fill();
+            ctx.strokeStyle = p.color;
+            ctx.shadowColor = 'rgba(96, 165, 250, 0.35)';
+            ctx.shadowBlur = 3;
+            if (p.shape === 'star') {
+              ctx.rotate(p.rotation);
+              ctx.lineWidth = 1.1;
+              for (let a = 0; a < 3; a++) {
+                ctx.rotate(Math.PI / 3);
+                ctx.beginPath();
+                ctx.moveTo(-p.size, 0);
+                ctx.lineTo(p.size, 0);
+                ctx.stroke();
+              }
+            } else {
+              ctx.beginPath();
+              ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+              ctx.fill();
+            }
           } else {
             ctx.rotate(p.rotation);
             ctx.fillStyle = p.color;
@@ -361,8 +358,6 @@ export default function SeasonalBackground() {
     };
   }, [mode]);
 
-  const current = MODES.find((m) => m.id === mode) || MODES[0];
-
   return (
     <>
       {mode !== 'off' && (
@@ -376,106 +371,145 @@ export default function SeasonalBackground() {
             width: '100vw',
             height: '100vh',
             pointerEvents: 'none',
-            zIndex: 40,
+            zIndex: 0,
           }}
         />
       )}
 
       <SeasonalDecorations mode={mode} />
+    </>
+  );
+}
 
-      <div
-        ref={menuRef}
+export function SeasonalToggle() {
+  const [mode, setMode] = useState(getInitialMode);
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef(null);
+
+  const selectMode = (nextMode) => {
+    setMode(nextMode);
+    setOpen(false);
+    try {
+      localStorage.setItem(STORAGE_KEY, nextMode);
+    } catch {
+      // ignore storage errors
+    }
+    window.dispatchEvent(new CustomEvent('howtosayno:bg_effect', { detail: nextMode }));
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event) => {
+      if (menuRef.current && !menuRef.current.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  const current = MODES.find((m) => m.id === mode) || MODES[0];
+
+  return (
+    <div
+      ref={menuRef}
+      style={{
+        position: 'relative',
+        display: 'inline-flex',
+        alignItems: 'center',
+        flexShrink: 0,
+        zIndex: 120,
+      }}
+    >
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="Choose weather background animation"
+        title={`Weather theme: ${current.label}`}
         style={{
-          position: 'fixed',
-          top: '14px',
-          right: '14px',
-          zIndex: 110,
-          fontFamily: 'inherit',
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '5px',
+          padding: '6px 10px',
+          borderRadius: '9999px',
+          background: '#f8fafc',
+          border: '1px solid rgba(15, 23, 42, 0.14)',
+          color: '#0f172a',
+          fontSize: '12px',
+          fontWeight: 600,
+          cursor: 'pointer',
+          lineHeight: 1,
+          whiteSpace: 'nowrap',
         }}
       >
-        <button
-          type="button"
-          onClick={() => setOpen((prev) => !prev)}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          aria-label="Choose weather background animation"
-          title={`Weather theme: ${current.label}`}
+        <span aria-hidden="true">{current.icon}</span>
+        <span>{current.label}</span>
+        <span aria-hidden="true" style={{ fontSize: '9px', opacity: 0.65 }}>
+          {open ? '▲' : '▼'}
+        </span>
+      </button>
+
+      {open && (
+        <div
+          role="menu"
           style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '7px 12px',
-            borderRadius: '9999px',
+            position: 'absolute',
+            top: 'calc(100% + 6px)',
+            right: 0,
+            minWidth: '140px',
             background: '#ffffff',
-            border: '1px solid rgba(15, 23, 42, 0.14)',
-            boxShadow: '0 4px 14px rgba(15, 23, 42, 0.08)',
-            color: '#0f172a',
-            fontSize: '13px',
-            fontWeight: 600,
-            cursor: 'pointer',
-            lineHeight: 1,
+            border: '1px solid rgba(15, 23, 42, 0.12)',
+            borderRadius: '12px',
+            padding: '4px',
+            boxShadow: '0 10px 28px rgba(15, 23, 42, 0.12)',
           }}
         >
-          <span aria-hidden="true">{current.icon}</span>
-          <span>{current.label}</span>
-          <span aria-hidden="true" style={{ fontSize: '10px', opacity: 0.65 }}>
-            {open ? '▲' : '▼'}
-          </span>
-        </button>
-
-        {open && (
-          <div
-            role="menu"
-            style={{
-              position: 'absolute',
-              top: 'calc(100% + 6px)',
-              right: 0,
-              minWidth: '140px',
-              background: '#ffffff',
-              border: '1px solid rgba(15, 23, 42, 0.12)',
-              borderRadius: '12px',
-              padding: '4px',
-              boxShadow: '0 10px 28px rgba(15, 23, 42, 0.12)',
-            }}
-          >
-            {MODES.map((m) => {
-              const active = mode === m.id;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={active}
-                  title={m.title}
-                  onClick={() => selectMode(m.id)}
-                  style={{
-                    width: '100%',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '8px',
-                    padding: '8px 10px',
-                    border: 'none',
-                    borderRadius: '8px',
-                    background: active ? '#f1f5f9' : 'transparent',
-                    color: '#0f172a',
-                    fontSize: '13px',
-                    fontWeight: active ? 700 : 500,
-                    cursor: 'pointer',
-                    textAlign: 'left',
-                  }}
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                    <span aria-hidden="true">{m.icon}</span>
-                    <span>{m.label}</span>
-                  </span>
-                  {active && <span aria-hidden="true" style={{ fontSize: '11px' }}>✓</span>}
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-    </>
+          {MODES.map((m) => {
+            const active = mode === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={active}
+                title={m.title}
+                onClick={() => selectMode(m.id)}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  padding: '8px 10px',
+                  border: 'none',
+                  borderRadius: '8px',
+                  background: active ? '#f1f5f9' : 'transparent',
+                  color: '#0f172a',
+                  fontSize: '13px',
+                  fontWeight: active ? 700 : 500,
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                  <span aria-hidden="true">{m.icon}</span>
+                  <span>{m.label}</span>
+                </span>
+                {active && <span aria-hidden="true" style={{ fontSize: '11px' }}>✓</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }

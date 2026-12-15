@@ -4,7 +4,7 @@ import { checkBackendHealth, generateRefusalApi, getUserUsageApi, incrementUserU
 import { initAuthSession, signInUser, signUpUser, signOutUser, onAuthChange } from './services/auth';
 import { identifyUser, resetPostHog, trackEvent } from './services/posthog';
 import { faqs, recipientOptions } from './data/mockData';
-import SeasonalBackground from './components/SeasonalBackground';
+import SeasonalBackground, { SeasonalToggle } from './components/SeasonalBackground';
 import './App.css';
 
 const exactResponse = 'Hi [Name], I really appreciate you thinking of me for this. Unfortunately, my plate is currently full with my family commitments this weekend, so I won\'t be able to take this on. Let\'s touch base on Monday to see how else I can support the team.';
@@ -327,7 +327,10 @@ function Header({ simple = false, user = null, freeRemaining = 3, maxLimit = 3, 
 
         <a className="reference-use" href="#core-tool" onClick={scrollToCoreTool}>Use Now <ArrowRight size={16} /></a>
       </div>
-      <button className="reference-menu" onClick={() => setOpen(!open)} aria-label="Open navigation">{open ? <X /> : <Menu />}</button>
+      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+        <SeasonalToggle />
+        <button className="reference-menu" onClick={() => setOpen(!open)} aria-label="Open navigation">{open ? <X /> : <Menu />}</button>
+      </div>
     </header>
   );
 }
