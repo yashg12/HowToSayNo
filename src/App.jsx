@@ -4,6 +4,7 @@ import { checkBackendHealth, generateRefusalApi, getUserUsageApi, incrementUserU
 import { initAuthSession, signInUser, signUpUser, signOutUser, onAuthChange } from './services/auth';
 import { identifyUser, resetPostHog, trackEvent } from './services/posthog';
 import { faqs, recipientOptions } from './data/mockData';
+import SeasonalBackground from './components/SeasonalBackground';
 import './App.css';
 
 const exactResponse = 'Hi [Name], I really appreciate you thinking of me for this. Unfortunately, my plate is currently full with my family commitments this weekend, so I won\'t be able to take this on. Let\'s touch base on Monday to see how else I can support the team.';
@@ -1895,7 +1896,12 @@ function App() {
     return () => window.removeEventListener('popstate', update);
   }, []);
 
-  return <LandingPage />;
+  return (
+    <>
+      <SeasonalBackground />
+      <LandingPage />
+    </>
+  );
 }
 
 export default App;

@@ -319,7 +319,7 @@
 /* generator */
 .generator-page { width: min(calc(100% - 52px), 1160px); margin: 0 auto 26px; padding: 55px 9% 72px; background: var(--blue-soft); border-radius: 28px; text-align: center; animation: sectionFadeIn .6s ease both; }
 .generator-page .exact-copy { max-width: 640px; margin: 0 auto 40px; }
-.input-box, .output-box { max-width: 740px; margin: 0 auto; background: #fff; border: 2px solid var(--navy); border-radius: 22px; padding: 32px 34px; text-align: left; }
+.input-box, .output-box { position: relative; z-index: 45; max-width: 740px; margin: 0 auto; background: #fff; border: 2px solid var(--navy); border-radius: 22px; padding: 32px 34px; text-align: left; }
 .input-box label { display: block; font-size: 18px; font-weight: 800; margin: 0 0 9px; }
 .input-box textarea { width: 100%; resize: vertical; min-height: 148px; border: 1px solid #dfe4ec; border-radius: 12px; padding: 18px; color: var(--navy); font-size: 16px; font-weight: 500; margin-bottom: 28px; }
 .input-box textarea:focus, .reference-select select:focus { outline: 2px solid var(--blue); outline-offset: 1px; }
