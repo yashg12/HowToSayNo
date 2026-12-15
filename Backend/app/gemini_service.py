@@ -1,48 +1,92 @@
 import os
 import json
+import time
 import urllib.request
 import urllib.error
+import logging
 from fastapi import HTTPException
 from dotenv import load_dotenv
-import logging
 
-# Load environment variables
 load_dotenv()
 
-# Configure logger
 logger = logging.getLogger(__name__)
 
+HOW_TO_SAY_NO_SYSTEM_INSTRUCTION = """You are "HowToSayNo AI", a specialized communication assistant that helps people politely, clearly, and diplomatically say "NO".
 
-# Ensure environment variables are loaded before accessing them
-load_dotenv()
-
-HOW_TO_SAY_NO_SYSTEM_INSTRUCTION = """
-You are "HowToSayNo AI", a specialized communication assistant designed to help people politely, clearly, confidently, and diplomatically say "NO".
-
-STRICT OUTPUT FORMAT RULES:
-Generate exactly 2 short, natural, ready-to-send refusal messages based only on the user's situation, recipient, and selected tone.
-
-For EACH refusal draft, you MUST also generate a unique 1-line description explaining why that specific response works or what makes its wording/tone useful.
-
-Format rules:
-1. Separate option 1 and option 2 with "###" on a single line between them.
-2. For each option, separate the refusal draft from its 1-line description using "|||" on a single line.
-3. The description line must start with a short 2-3 word bold style badge (e.g., "Polite & Appreciative:", "Warm & Considerate:", "Direct & Clear:", "Professional & Firm:") followed by a 1-sentence explanation of why that draft works.
-
-Format example:
-"Hi [Name], thank you so much for the invitation to dinner tonight! I'd love to join, but I have a mountain of work to get through and need to stay late to finish it up."
-|||
-Polite & Appreciative: Shows gratitude, gives a clear reason, and keeps the tone friendly.
-###
-"I really appreciate you thinking of me for dinner tonight, [Name]. Unfortunately, I'm tied up with a heavy workload right now and won't be able to make it, but I hope you all have a wonderful time!"
-|||
-Warm & Considerate: Keeps it respectful, honest, and ends on a positive note.
-
-Rules:
-- Do NOT include any prefixes like "**AI:**", headings, or numbers.
-- Wrap each message draft in quotation marks.
-- Keep descriptions concise, specific to the draft text, and insightful.
+Return a JSON array with EXACTLY 2 distinct, ready-to-send refusal options tailored to the user's situation, recipient, and tone.
+Each item in the array MUST have:
+- "message": a short, natural, ready-to-send refusal message (1-3 sentences, no surrounding quotes, no prefixes).
+- "badge": a 2-3 word style label ending without a colon (e.g., "Polite & Appreciative", "Warm & Considerate", "Direct & Clear", "Professional & Firm").
+- "description": a single concise sentence explaining why that specific draft works.
 """
+
+
+def _format_drafts(raw_text: str) -> str:
+    """Parse JSON array of 2 drafts and convert to the ### / ||| format expected by the frontend."""
+    try:
+        parsed = json.loads(raw_text)
+    except Exception:
+        return raw_text.strip()
+
+    if not isinstance(parsed, list):
+        return raw_text.strip()
+
+    blocks = []
+    for item in parsed[:2]:
+        if not isinstance(item, dict):
+            continue
+        message = str(item.get("message", "")).strip().strip('"')
+        badge = str(item.get("badge", "Polite & Clear")).strip().rstrip(":")
+        description = str(item.get("description", "")).strip()
+        if not message:
+            continue
+        if description:
+            blocks.append(f'"{message}"\n|||\n{badge}: {description}')
+        else:
+            blocks.append(f'"{message}"\n|||\n{badge}: Keeps the boundary clear and respectful.')
+
+    if not blocks:
+        return raw_text.strip()
+
+    return "\n###\n".join(blocks)
+
+
+def _call_gemini_model(model_name: str, api_key: str, prompt: str, timeout: int = 18) -> str:
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+    headers = {"Content-Type": "application/json"}
+    payload = json.dumps({
+        "contents": [
+            {
+                "parts": [
+                    {"text": prompt}
+                ]
+            }
+        ],
+        "generationConfig": {
+            "temperature": 0.7,
+            "maxOutputTokens": 500,
+            "responseMimeType": "application/json",
+        },
+    }).encode("utf-8")
+
+    req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+        res_body = json.loads(response.read().decode("utf-8"))
+
+    candidates = res_body.get("candidates", [])
+    if not candidates:
+        raise HTTPException(status_code=502, detail="No response candidate returned from Gemini API")
+
+    parts = candidates[0].get("content", {}).get("parts", [])
+    if not parts:
+        raise HTTPException(status_code=502, detail="Empty content parts returned from Gemini API")
+
+    text = parts[0].get("text", "").strip()
+    if not text:
+        raise HTTPException(status_code=502, detail="Blank response text returned from Gemini API")
+
+    return _format_drafts(text)
+
 
 def generate_refusal(
     situation: str,
@@ -62,7 +106,11 @@ def generate_refusal(
             detail="GEMINI_API_KEY is not configured on the server"
         )
 
-    model_name = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    primary_model = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite").strip()
+    fallback_env = os.getenv("GEMINI_FALLBACK_MODELS", "gemini-3.1-flash-lite,gemini-flash-lite-latest,gemini-3.5-flash-lite")
+    candidates = [primary_model] + [m.strip() for m in fallback_env.split(",") if m.strip()]
+    # Deduplicate while preserving order
+    models = list(dict.fromkeys(candidates))
 
     prompt_details = [
         f"Situation: {situation}",
@@ -82,78 +130,49 @@ def generate_refusal(
     if mode:
         prompt_details.append(f"Output Mode: {mode}")
 
-    details_str = "\n".join(prompt_details)
-
     prompt = (
-        f"{HOW_TO_SAY_NO_SYSTEM_INSTRUCTION}\n\n"
-        f"INPUT PARAMETERS:\n"
-        f"{details_str}\n\n"
-        f"Generate the exact 2 short, ready-to-send refusal messages now, separated by '###'."
+        f"{HOW_TO_SAY_NO_SYSTEM_INSTRUCTION}\n"
+        f"INPUT PARAMETERS:\n" + "\n".join(prompt_details)
     )
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={gemini_api_key}"
-    headers = {"Content-Type": "application/json"}
-    payload = json.dumps({
-        "contents": [
-            {
-                "parts": [
-                    {"text": prompt}
-                ]
-            }
-        ]
-    }).encode("utf-8")
-
-    req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
-
-    import time
-    max_retries = 5
-    for attempt in range(1, max_retries + 1):
+    last_error = None
+    for idx, model_name in enumerate(models):
         try:
-            with urllib.request.urlopen(req, timeout=30) as response:
-                res_body = json.loads(response.read().decode("utf-8"))
-                candidates = res_body.get("candidates", [])
-                if not candidates:
-                    raise HTTPException(status_code=502, detail="No response candidate returned from Gemini API")
-                
-                parts = candidates[0].get("content", {}).get("parts", [])
-                if not parts:
-                    raise HTTPException(status_code=502, detail="Empty content parts returned from Gemini API")
-                
-                text = parts[0].get("text", "").strip()
-                if not text:
-                    logger.error("Blank response text returned from Gemini API")
-                    raise HTTPException(status_code=502, detail="Blank response text returned from Gemini API")
-                
-                return text
+            return _call_gemini_model(model_name, gemini_api_key, prompt, timeout=18)
         except urllib.error.HTTPError as e:
-            # Retry on 503 (service unavailable) and 429 (rate limit) errors
-            if e.code in (503, 429) and attempt < max_retries:
-                logger.warning(f"HTTPError {e.code} encountered. Retrying attempt {attempt + 1}...")
-                # exponential backoff before retrying
-                time.sleep(2 ** attempt)
-                continue
             error_detail = e.reason
             try:
                 err_json = json.loads(e.read().decode("utf-8"))
                 error_detail = err_json.get("error", {}).get("message", e.reason)
             except Exception:
                 pass
-            logger.error(f"Gemini API HTTPError {e.code}: {error_detail}")
-            raise HTTPException(status_code=e.code if 400 <= e.code < 600 else 500, detail=f"Gemini API Error: {error_detail}")
-        except urllib.error.URLError as e:
-            # Handles timeout and other URL errors
-            if isinstance(e.reason, TimeoutError) or 'timed out' in str(e.reason).lower():
-                if attempt < max_retries:
-                    logger.warning(f"Request timed out. Retrying attempt {attempt + 1}...")
-                    # wait before retrying
-                    time.sleep(2 ** attempt)
-                    continue
-            logger.error(f"Gemini API URLError: {e.reason}")
-            raise HTTPException(status_code=504, detail=f"Gemini API request timed out: {e.reason}")
-        except Exception as e:
-            if attempt < max_retries:
-                logger.warning(f"Exception encountered: {str(e)}. Retrying attempt {attempt + 1}...")
-                time.sleep(2 ** attempt)
+            logger.warning(f"Gemini model {model_name} HTTPError {e.code}: {error_detail}")
+            last_error = HTTPException(
+                status_code=e.code if 400 <= e.code < 600 else 500,
+                detail=f"Gemini API Error: {error_detail}"
+            )
+            # Fail over quickly on overload, rate limit, or unavailable model
+            if e.code in (429, 503, 404) and idx < len(models) - 1:
+                time.sleep(0.5)
                 continue
-            logger.error(f"Failed to communicate with Gemini API: {str(e)}")
-            raise HTTPException(status_code=500, detail=f"Failed to communicate with Gemini API after {max_retries} attempts: {str(e)}")
+            raise last_error
+        except urllib.error.URLError as e:
+            logger.warning(f"Gemini model {model_name} URLError: {e.reason}")
+            last_error = HTTPException(status_code=504, detail=f"Gemini API request timed out: {e.reason}")
+            if idx < len(models) - 1:
+                time.sleep(0.5)
+                continue
+            raise last_error
+        except HTTPException as e:
+            last_error = e
+            if idx < len(models) - 1:
+                continue
+            raise
+        except Exception as e:
+            logger.warning(f"Gemini model {model_name} failed: {str(e)}")
+            last_error = HTTPException(status_code=500, detail=f"Failed to communicate with Gemini API: {str(e)}")
+            if idx < len(models) - 1:
+                continue
+            raise last_error
+
+    raise last_error or HTTPException(status_code=500, detail="Failed to generate refusal")
